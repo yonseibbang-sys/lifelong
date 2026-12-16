@@ -177,7 +177,7 @@ dialog h3{margin:0 0 14px;font-size:17px}
 <script>
 'use strict';
 /* ============ 기본 설정 ============ */
-const APP_VERSION = '0.2.0';
+const APP_VERSION = '0.2.1';
 const DEFAULT_SETTINGS = {
   boundaryHour: 4,
   supplements: ['마그네슘', '비타민 C', '오메가3'],
@@ -674,9 +674,14 @@ function renderSettings(){
     <div class="row">
       <button class="btn" data-act="backup">백업 파일 저장</button>
       ${navigator.canShare ? '<button class="btn ghost" data-act="share">공유로 보내기</button>' : ''}
-      <button class="btn ghost" data-act="import">백업 불러오기</button>
-      <input type="file" id="importFile" accept="application/json,.json" class="hidden">
+      <label class="btn ghost" for="importFile" style="display:inline-flex;align-items:center">백업 불러오기</label>
+      <input type="file" id="importFile" style="position:absolute;width:1px;height:1px;opacity:0;pointer-events:none">
     </div>
+    <details style="margin-top:10px"><summary class="small">파일 선택이 안 될 때: 백업 내용 붙여넣기</summary>
+      <div class="small" style="margin:6px 0">백업 파일(.json)을 메모장 등으로 열어 전체를 복사한 뒤 아래에 붙여넣으세요.</div>
+      <textarea id="importText" rows="4" placeholder='{"app": "lifelog", ...'></textarea>
+      <button class="btn ghost" data-act="importText" style="margin-top:6px">붙여넣은 내용 불러오기</button>
+    </details>
     <div class="field" style="margin-top:12px"><label>백업 알림 주기 (일)</label>
       <input type="number" min="1" max="30" id="setBackupDays" value="${S.backupEveryDays}"></div>
     <div class="small" id="persistInfo"></div>
@@ -910,9 +915,18 @@ async function doShare(){
   } else toast('이 기기에서는 공유가 안 돼요. 백업 파일 저장을 써 주세요.');
 }
 async function doImport(file){
+  toast(`'${file.name}' 읽는 중…`);
+  let text;
+  try { text = await file.text(); }
+  catch (err){ toast('파일을 열지 못했어요. 파일을 휴대폰 저장소(다운로드 폴더)에 먼저 저장한 뒤 다시 골라 보세요.'); return; }
+  await importText(text);
+}
+async function importText(text){
+  let data;
+  try { data = JSON.parse(String(text).trim().replace(/^\uFEFF/, '')); }
+  catch (err){ toast('백업 파일 형식이 아니에요 (JSON 을 읽지 못함). 다른 파일인지 확인해 주세요.'); return; }
+  if (data.app !== 'lifelog' || !Array.isArray(data.events)){ toast('나의 기록 백업 파일이 아니에요.'); return; }
   try {
-    const data = JSON.parse(await file.text());
-    if (data.app !== 'lifelog' || !Array.isArray(data.events)) throw new Error('형식');
     const wasEmpty = EV.length === 0;
     let added = 0, updated = 0;
     for (const e of data.events){
@@ -926,7 +940,7 @@ async function doImport(file){
       await migrate();
     }
     render(); toast(`불러오기 완료: 새 기록 ${added}개, 갱신 ${updated}개`);
-  } catch (err){ toast('백업 파일을 읽지 못했어요'); }
+  } catch (err){ toast(`불러오는 중 오류가 났어요: ${err.message || err}`); }
 }
 
 /* ============ 이벤트 연결 ============ */
@@ -1014,6 +1028,11 @@ document.addEventListener('click', async ev => {
     case 'backup': await doBackup(); break;
     case 'share': await doShare(); break;
     case 'import': document.getElementById('importFile').click(); break;
+    case 'importText': {
+      const v = document.getElementById('importText').value;
+      if (!v.trim()){ toast('붙여넣은 내용이 없어요'); break; }
+      await importText(v); break;
+    }
     case 'showAll': closeShowAll = true; render(); break;
     case 'goToday': tab = 'today'; render(); setTimeout(() => document.getElementById('taskInput').focus(), 50); break;
     case 'defPlus': case 'defMinus': {
