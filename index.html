@@ -177,7 +177,7 @@ dialog h3{margin:0 0 14px;font-size:17px}
 <script>
 'use strict';
 /* ============ 기본 설정 ============ */
-const APP_VERSION = '0.2.1';
+const APP_VERSION = '0.2.2';
 const DEFAULT_SETTINGS = {
   boundaryHour: 4,
   supplements: ['마그네슘', '비타민 C', '오메가3'],
@@ -674,7 +674,7 @@ function renderSettings(){
     <div class="row">
       <button class="btn" data-act="backup">백업 파일 저장</button>
       ${navigator.canShare ? '<button class="btn ghost" data-act="share">공유로 보내기</button>' : ''}
-      <label class="btn ghost" for="importFile" style="display:inline-flex;align-items:center">백업 불러오기</label>
+      <label class="btn ghost" for="importFile" id="importLabel" style="display:inline-flex;align-items:center">백업 불러오기</label>
       <input type="file" id="importFile" style="position:absolute;width:1px;height:1px;opacity:0;pointer-events:none">
     </div>
     <details style="margin-top:10px"><summary class="small">파일 선택이 안 될 때: 백업 내용 붙여넣기</summary>
@@ -1115,7 +1115,12 @@ document.addEventListener('change', async ev => {
     if (!v && cur) await remove(cur.id); else if (v) await upsert(viewDay, 'symptom_note', {text: v});
     return;
   }
-  if (t.id === 'importFile' && t.files[0]){ await doImport(t.files[0]); t.value = ''; return; }
+  if (t.id === 'importFile'){
+    try { sessionStorage.removeItem('importPending'); } catch (_) {}
+    if (t.files[0]){ await doImport(t.files[0]); t.value = ''; }
+    else toast('선택된 파일이 없어요');
+    return;
+  }
   if (t.dataset.bi !== undefined){
     const b = BUTTONS[+t.dataset.bi], f = t.dataset.bf;
     b[f] = f === 'value' ? (t.value === '' ? null : Number(t.value)) : t.value.trim();
@@ -1134,6 +1139,10 @@ document.addEventListener('change', async ev => {
 document.getElementById('prevDay').onclick = () => { viewDay = addDays(viewDay, -1); closeShowAll = false; sleepOpen = false; render(); };
 document.getElementById('nextDay').onclick = () => { if (viewDay < today()){ viewDay = addDays(viewDay, 1); closeShowAll = false; sleepOpen = false; render(); } };
 document.getElementById('toastClose').onclick = hideToast;
+// 파일 고르는 사이에 폰이 앱을 다시 시작해 버렸는지 알아내기
+document.addEventListener('click', ev => {
+  if (ev.target.closest('#importLabel')) try { sessionStorage.setItem('importPending', String(Date.now())); } catch (_) {}
+});
 document.getElementById('toast').addEventListener('pointerdown', () => armToast(8000));
 
 // 앱으로 돌아왔을 때 날짜가 바뀌었으면 오늘로
@@ -1167,6 +1176,12 @@ async function migrate(){
     const b = await DB.getKV('buttons'); if (b) BUTTONS = b;
     EV = await DB.allEvents();
     await migrate();
+    try {
+      const p = Number(sessionStorage.getItem('importPending') || 0);
+      sessionStorage.removeItem('importPending');
+      if (p && Date.now() - p < 10 * 60 * 1000)
+        setTimeout(() => toast('파일을 고르는 동안 앱이 다시 시작돼서 불러오지 못했어요. 크롬 브라우저 탭에서 이 주소를 열어 불러오기를 해 보세요.'), 400);
+    } catch (_) {}
   } catch (err){
     document.getElementById('banners').innerHTML =
       '<div class="banner warn"><p>저장소를 열지 못했어요. 시크릿 모드가 아닌지 확인해 주세요.</p></div>';
