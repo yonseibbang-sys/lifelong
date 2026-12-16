@@ -79,11 +79,25 @@ nav.tabs{position:fixed;left:0;right:0;bottom:0;z-index:6;display:flex;backgroun
 nav.tabs button{flex:1;border:0;background:transparent;padding:10px 0 12px;font-size:12.5px;color:var(--quiet)}
 nav.tabs button span{display:block;font-size:21px;margin-bottom:2px}
 nav.tabs button.on{color:var(--accent);font-weight:700}
-.toast{position:fixed;left:12px;right:12px;bottom:calc(84px + env(safe-area-inset-bottom));z-index:20;
-  max-width:616px;margin:0 auto;background:var(--ink);color:var(--bg);border-radius:12px;padding:12px 14px;
-  display:flex;align-items:center;gap:10px;box-shadow:0 6px 24px rgba(0,0,0,.18);transition:opacity .2s}
+.toast{position:fixed;left:12px;right:12px;top:calc(8px + env(safe-area-inset-top));z-index:20;
+  max-width:616px;margin:0 auto;background:var(--ink);color:var(--bg);border-radius:12px;padding:10px 12px;
+  box-shadow:0 6px 24px rgba(0,0,0,.22)}
+.toast .trow{display:flex;align-items:center;gap:6px}
 .toast p{margin:0;flex:1;font-size:14.5px}
-.toast button{border:0;background:transparent;color:var(--bg);font-weight:700;text-decoration:underline;padding:6px}
+.toast .tbtn{border:0;background:transparent;color:var(--bg);font-weight:700;text-decoration:underline;padding:6px 8px;min-height:36px}
+.toast .tx{text-decoration:none;opacity:.7}
+.toast .tchips{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
+.toast .tchips button{border:1px solid rgba(127,127,127,.5);background:transparent;color:var(--bg);border-radius:999px;
+  padding:6px 11px;min-height:34px;font-size:13.5px}
+.toast .tchips button.on{background:var(--bg);color:var(--ink);font-weight:700}
+.toast .tlabel{font-size:12px;opacity:.75;margin-top:8px}
+.step{display:flex;align-items:center;gap:8px}
+.step b{min-width:28px;text-align:center}
+.step button{width:42px;min-height:40px;border:1px solid var(--line);background:transparent;border-radius:10px}
+.supp-row{display:grid;grid-template-columns:1fr auto;gap:8px;align-items:center;padding:8px 0;border-bottom:1px solid var(--line)}
+.morebtns{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:6px}
+.summary{display:flex;gap:8px;align-items:center}
+.summary p{margin:0;flex:1;font-size:14px}
 .hidden{display:none!important}
 dialog{border:0;border-radius:18px 18px 0 0;padding:18px;width:100%;max-width:640px;margin:auto auto 0;
   background:var(--card);color:var(--ink)}
@@ -108,6 +122,8 @@ dialog h3{margin:0 0 14px;font-size:17px}
   <!-- 오늘 -->
   <div id="tab-today">
     <div id="banners"></div>
+    <section class="card" id="sleepCard"></section>
+    <div id="catchup"></div>
 
     <section class="card">
       <h2>오늘은 어떤 날?</h2>
@@ -121,7 +137,7 @@ dialog h3{margin:0 0 14px;font-size:17px}
     <section class="card">
       <h2>원탭 기록</h2>
       <div class="grid" id="quickGrid"></div>
-      <div class="hint">누르면 바로 기록돼요. 길게 누르면 시간과 양을 바꿀 수 있어요.</div>
+      <div class="hint">누르면 바로 기록돼요. 위에 뜨는 칩으로 시간대를 고를 수 있어요. 길게 누르면 자세히 고쳐요.</div>
     </section>
 
     <section class="card">
@@ -154,14 +170,14 @@ dialog h3{margin:0 0 14px;font-size:17px}
   <button data-tab="settings"><span>⚙️</span>설정</button>
 </nav>
 
-<div class="toast hidden" id="toast"><p id="toastMsg"></p><button id="toastUndo">취소</button></div>
+<div class="toast hidden" id="toast"><div class="trow"><p id="toastMsg"></p><button class="tbtn" id="toastUndo">취소</button><button class="tbtn tx" id="toastClose" aria-label="닫기">✕</button></div><div id="toastExtra"></div></div>
 
 <dialog id="editor"></dialog>
 
 <script>
 'use strict';
 /* ============ 기본 설정 ============ */
-const APP_VERSION = '0.1.0';
+const APP_VERSION = '0.2.0';
 const DEFAULT_SETTINGS = {
   boundaryHour: 4,
   supplements: ['마그네슘', '비타민 C', '오메가3'],
@@ -170,17 +186,36 @@ const DEFAULT_SETTINGS = {
   backupEveryDays: 1,
   lastBackup: null,
   dismissed: {},
+  schema: 1,
 };
 const DEFAULT_BUTTONS = [
   {id:'coffee', icon:'☕', label:'커피', type:'coffee', value:1, unit:'잔'},
-  {id:'supp', icon:'💊', label:'영양제 평소대로', type:'supplement', set:true},
+  {id:'supp', icon:'💊', label:'영양제', type:'supplement', pick:true},
   {id:'med', icon:'🧘', label:'명상', type:'meditation', value:10, unit:'분'},
   {id:'ex', icon:'🏃', label:'운동', type:'exercise', value:30, unit:'분'},
   {id:'bf', icon:'🍳', label:'아침', type:'meal', slot:'breakfast'},
   {id:'lu', icon:'🍚', label:'점심', type:'meal', slot:'lunch'},
   {id:'di', icon:'🍲', label:'저녁', type:'meal', slot:'dinner'},
   {id:'sn', icon:'🍪', label:'간식', type:'snack'},
+  {id:'shower', icon:'🚿', label:'샤워', type:'shower'},
+  {id:'more', icon:'➕', label:'더보기', type:'more'},
 ];
+// 시간대 칩 (하루 순서: 새벽은 그날 밤 자정 이후)
+const SLOTS = [
+  {k:'morning', label:'아침', range:'6~9시', mid:'07:30'},
+  {k:'forenoon', label:'오전', range:'9~12시', mid:'10:30'},
+  {k:'noon', label:'점심', range:'12~14시', mid:'13:00'},
+  {k:'afternoon', label:'오후', range:'14~18시', mid:'16:00'},
+  {k:'evening', label:'저녁', range:'18~21시', mid:'19:30'},
+  {k:'night', label:'밤', range:'21~24시', mid:'22:30'},
+  {k:'dawn', label:'새벽', range:'0~6시', mid:'01:30'},
+];
+function slotOfHour(h){ return h < 6 ? 'dawn' : h < 9 ? 'morning' : h < 12 ? 'forenoon' : h < 14 ? 'noon' : h < 18 ? 'afternoon' : h < 21 ? 'evening' : 'night'; }
+const slotOf = e => slotOfHour(Number(e.occurred_at.slice(11, 13)));
+const slotLabel = k => SLOTS.find(x => x.k === k)?.label || '';
+// 시간대가 분석에 쓰이는 기록 (나머지는 날짜만 있으면 충분)
+const TIMED = new Set(['coffee', 'exercise', 'snack', 'meditation', 'shower', 'alcohol', 'game']);
+const isTimed = type => TIMED.has(type) || type.startsWith('custom_');
 const MODES = [
   {k:'normal', label:'보통', hint:'원탭 기록과 저녁 마감 전체 (2분)'},
   {k:'busy', label:'바쁜', hint:'원탭 기록과 에너지 점수 하나면 충분해요 (30초)'},
@@ -193,9 +228,17 @@ const MEDIA_KINDS = ['영화','드라마','유튜브·채널','책','기타'];
 const STATUS = {done:'했음', none:'안 함', unknown:'모름', skipped:'건너뜀'};
 const TYPE_LABEL = {coffee:'커피', supplement:'영양제', meditation:'명상', exercise:'운동', meal:'식사', snack:'간식',
   energy:'에너지', mood:'기분', symptom:'증상', deferred:'미룬 일', media:'미디어', reflection:'회고',
-  task:'한 일', day_mode:'하루 모드', close:'마감'};
+  task:'한 일', day_mode:'하루 모드', close:'마감', sleep_note:'어젯밤 잠', shower:'샤워', alcohol:'술', game:'게임',
+  symptom_note:'기타 증상'};
 const TYPE_ICON = {coffee:'☕', supplement:'💊', meditation:'🧘', exercise:'🏃', meal:'🍚', snack:'🍪', energy:'🔋',
-  mood:'🙂', symptom:'🩹', deferred:'↪️', media:'🎬', reflection:'✏️', close:'🌙', day_mode:'📅'};
+  mood:'🙂', symptom:'🩹', deferred:'↪️', media:'🎬', reflection:'✏️', close:'🌙', day_mode:'📅', sleep_note:'😴',
+  shower:'🚿', alcohol:'🍷', game:'🎮', symptom_note:'🩹'};
+const SLEEP_Q = [
+  ['latency', '잠들기까지', [[0,'금방'],[30,'30분쯤'],[60,'1시간쯤'],[90,'1시간 넘게']]],
+  ['wakes', '중간에 깸', [[0,'없음'],[1,'1~2번'],[3,'자주']]],
+  ['dream', '꿈', [['none','기억 안 남'],['normal','보통 꿈'],['nightmare','악몽']]],
+  ['fresh', '개운함 (1~5)', [[1,'1'],[2,'2'],[3,'3'],[4,'4'],[5,'5']]],
+];
 
 /* ============ 저장소 (IndexedDB) ============ */
 const DB = {
@@ -234,6 +277,8 @@ let EV = [];               // 모든 이벤트 (메모리)
 let viewDay = null;        // 보고 있는 날 (YYYY-MM-DD)
 let tab = 'today';
 let closeShowAll = false;
+let sleepOpen = false;     // 어젯밤 카드 펼침
+let catchDay = null;       // 보완 중인 지난 날
 
 /* ============ 날짜 도구 ============ */
 const pad = n => String(n).padStart(2, '0');
@@ -298,7 +343,8 @@ async function upsert(day, type, fields, pred){
 }
 
 function describe(e){
-  const btn = BUTTONS.find(b => b.type === e.type && !b.set && (!b.slot || b.slot === e.meta?.slot));
+  if (e.type === 'sleep_note') return `😴 어젯밤 잠 · ${esc(sleepSummary(e))}`;
+  const btn = BUTTONS.find(b => b.type === e.type && !b.set && !b.pick && (!b.slot || b.slot === e.meta?.slot));
   let label = TYPE_LABEL[e.type] || btn?.label || e.type;
   let icon = btn?.icon || TYPE_ICON[e.type] || '•';
   if (e.type === 'meal'){ const m = MEALS.find(m => m.k === e.meta?.slot); if (m){ label = m.label; icon = m.icon; } }
@@ -306,6 +352,8 @@ function describe(e){
   if (e.type === 'day_mode') s = `${icon} ${MODES.find(m => m.k === e.text)?.label || ''}${e.meta?.memo ? ' · ' + esc(e.meta.memo) : ''}`;
   else {
     if (e.value != null && e.value !== '' && e.type !== 'supplement') s +=` ${esc(e.value)}${esc(e.unit || '')}`;
+    if (e.type === 'supplement' && e.value > 1) s += ` ×${esc(e.value)}`;
+    if (e.type === 'game') s += e.meta?.time_unknown ? ' · 끝난 시각 모름' : ` · ${e.meta?.time_slot ? slotLabel(e.meta.time_slot) : hhmm(e.occurred_at)}에 끝남`;
     if (e.type === 'symptom' && e.meta?.list?.length) s += ` · ${esc(e.meta.list.join(', '))}`;
     if (e.type === 'media') s += ` · ${esc(e.meta?.kind || '')}`;
     if (e.text) s += ` · ${esc(e.text)}`;
@@ -314,17 +362,72 @@ function describe(e){
   return s;
 }
 
-/* ============ 알림(토스트) ============ */
-let toastTimer = null;
-function toast(msg, undo){
+function sleepSummary(e){
+  const m = e.meta || {}, out = [];
+  for (const [k, , opts] of SLEEP_Q){
+    const v = k === 'fresh' ? e.value : m[k];
+    if (v == null) continue;
+    const o = opts.find(([x]) => String(x) === String(v));
+    out.push(k === 'fresh' ? `개운함 ${v}` : k === 'latency' ? `잠들기 ${o?.[1]}` : k === 'wakes' ? `깸 ${o?.[1]}` : o?.[1]);
+  }
+  if (e.text) out.push(e.text);
+  return out.join(' · ') || '입력 중';
+}
+// 목록의 시각 칸: 정확한 시각 / 시간대 / 모름
+function timeCell(e){
+  if (e.meta?.time_unknown) return '–';
+  if (e.meta?.time_slot) return slotLabel(e.meta.time_slot);
+  return hhmm(e.occurred_at);
+}
+
+/* ============ 알림(토스트) — 화면 위쪽, 시간대 칩 포함 ============ */
+let toastTimer = null, toastEv = null, toastHtml = null;
+function hideToast(){ document.getElementById('toast').classList.add('hidden'); toastEv = null; }
+function armToast(ms){ clearTimeout(toastTimer); toastTimer = setTimeout(hideToast, ms); }
+function toast(msg, undo, ev){
   const t = document.getElementById('toast');
   document.getElementById('toastMsg').textContent = msg;
   const u = document.getElementById('toastUndo');
   u.classList.toggle('hidden', !undo);
-  u.onclick = async () => { t.classList.add('hidden'); if (undo){ await undo(); render(); } };
+  u.onclick = async () => { hideToast(); if (undo){ await undo(); render(); } };
+  toastEv = ev || null;
+  renderToastExtra();
   t.classList.remove('hidden');
-  clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => t.classList.add('hidden'), undo ? 4500 : 2500);
+  armToast(toastEv ? 9000 : (undo ? 4500 : 2500));
+}
+function renderToastExtra(){
+  const box = document.getElementById('toastExtra');
+  const e = toastEv;
+  if (!e){ box.innerHTML = ''; return; }
+  let h = '';
+  if (e.type === 'exercise'){
+    const names = recentExercises(e.id);
+    if (names.length) h += `<div class="tlabel">무슨 운동?</div><div class="tchips">${names.map((x, i) =>
+      `<button data-tex="${i}" class="${e.text === x.text ? 'on' : ''}">${esc(x.text.length > 16 ? x.text.slice(0, 15) + '…' : x.text)} · ${esc(x.value ?? '')}분</button>`).join('')}</div>`;
+  }
+  if (isTimed(e.type)){
+    const isToday = e.day === today();
+    const cur = e.meta?.time_unknown ? null : (e.meta?.time_slot || 'now');
+    h += `<div class="tlabel">언제?</div><div class="tchips">` +
+      (isToday ? `<button data-tslot="now" class="${cur === 'now' ? 'on' : ''}">지금</button>` : '') +
+      SLOTS.map(x => `<button data-tslot="${x.k}" class="${cur === x.k ? 'on' : ''}" title="${x.range}">${x.label}</button>`).join('') + '</div>';
+  }
+  box.innerHTML = h;
+}
+async function setEventSlot(e, k){
+  e.meta = Object.assign({}, e.meta);
+  delete e.meta.time_unknown;
+  if (k === 'now'){ e.occurred_at = isoLocal(new Date()); delete e.meta.time_slot; }
+  else { const sl = SLOTS.find(x => x.k === k); e.occurred_at = isoLocal(timeOnDay(e.day, sl.mid)); e.meta.time_slot = k; }
+  e.day = dayOf(new Date(e.occurred_at));
+  await save(e);
+}
+// 최근 운동 (이름이 있는 것, 이름별 마지막 기록, 최신순)
+function recentExercises(excludeId){
+  const seen = new Map();
+  for (const e of [...EV].filter(x => x.type === 'exercise' && x.text && x.id !== excludeId).sort((a, b) => b.occurred_at.localeCompare(a.occurred_at)))
+    { const k = e.text.replace(/\s+/g, ' ').trim(); if (!seen.has(k)) seen.set(k, {text: e.text, value: e.value}); }
+  return [...seen.values()].slice(0, 4);
 }
 
 /* ============ 저장 설정 ============ */
@@ -349,13 +452,6 @@ function renderToday(){
   const t = today();
   // 배너
   let html = '';
-  const yday = addDays(t, -1);
-  const started = EV.some(e => e.day <= yday);   // 어제 이전부터 쓰고 있었을 때만
-  if (viewDay === t && started && !one(yday, 'close') && !S.dismissed[yday]){
-    html += `<div class="banner"><p>어제 저녁 마감이 비어 있어요.</p>
-      <button class="btn" data-act="finishYesterday">마무리하기</button>
-      <button class="btn ghost" data-act="dismissYesterday">닫기</button></div>`;
-  }
   const lb = S.lastBackup ? new Date(S.lastBackup) : null;
   const days = lb ? Math.floor((Date.now() - lb.getTime()) / 864e5) : null;
   if (EV.length > 0 && (lb === null || days >= S.backupEveryDays)){
@@ -363,6 +459,8 @@ function renderToday(){
       <button class="btn" data-act="backup">백업 저장</button></div>`;
   }
   document.getElementById('banners').innerHTML = html;
+  document.getElementById('catchup').innerHTML = viewDay === t ? renderCatchup() : '';
+  renderSleepCard();
 
   // 하루 모드
   const mode = one(viewDay, 'day_mode');
@@ -376,27 +474,99 @@ function renderToday(){
   // 원탭 버튼
   document.getElementById('quickGrid').innerHTML = BUTTONS.filter(b => !b.hidden).map(b => {
     const n = dayEvents(viewDay, b.type).filter(e => e.status === 'done' && (!b.slot || e.meta?.slot === b.slot)).length;
-    const shown = b.set ? (n ? '✓' : '') : (n ? (n > 1 ? '×' + n : '✓') : '');
+    const shown = b.type === 'more' ? '' : (b.set || b.pick) ? (n ? '✓' : '') : (n ? (n > 1 ? '×' + n : '✓') : '');
     return `<button class="tap" data-btn="${b.id}"><span class="n">${shown}</span><span class="ic">${esc(b.icon)}</span><span class="lb">${esc(b.label)}</span></button>`;
   }).join('');
 
-  // 한 일
+  // 한 일: 최근 7일 안에 쓴 한 일을 칩으로 (누르면 입력칸에 채워져서 고친 뒤 추가)
   const tasks = dayEvents(viewDay, 'task');
-  const counts = {};
-  for (const e of EV) if (e.type === 'task' && e.text) counts[e.text] = (counts[e.text] || 0) + 1;
   const doneToday = new Set(tasks.map(e => e.text));
-  const freq = Object.entries(counts).filter(([k]) => !doneToday.has(k)).sort((a, b) => b[1] - a[1]).slice(0, 8);
-  document.getElementById('taskChips').innerHTML = freq.map(([k]) => `<button class="chip" data-quicktask="${esc(k)}">+ ${esc(k)}</button>`).join('');
-  document.getElementById('taskList').innerHTML = Object.keys(counts).slice(-300).map(k => `<option value="${esc(k)}">`).join('');
+  const from = addDays(viewDay, -7);
+  const recent = [];
+  for (const e of EV.filter(x => x.type === 'task' && x.text && x.day >= from && x.day <= viewDay)
+                    .sort((a, b) => b.occurred_at.localeCompare(a.occurred_at)))
+    if (!recent.includes(e.text) && !doneToday.has(e.text)) recent.push(e.text);
+  document.getElementById('taskChips').innerHTML = recent.slice(0, 8).map(k =>
+    `<button class="chip" data-filltask="${esc(k)}">${esc(k.length > 24 ? k.slice(0, 23) + '…' : k)}</button>`).join('');
+  const all = [...new Set(EV.filter(e => e.type === 'task' && e.text).map(e => e.text))];
+  document.getElementById('taskList').innerHTML = all.slice(-300).map(k => `<option value="${esc(k)}">`).join('');
   document.getElementById('taskUl').innerHTML = tasks.length ? tasks.map(e =>
     `<li data-edit="${e.id}"><span class="t">${hhmm(e.occurred_at)}</span><span class="x">✓ ${esc(e.text)}${(e.meta?.tags || []).map(g => `<span class="tg">#${esc(g)}</span>`).join('')}</span></li>`).join('')
     : `<li class="empty">${mode?.text === 'hard' ? '힘든 날은 비워 둬도 괜찮아요.' : '아직 없어요. 작은 일도 적어 보세요.'}</li>`;
 
   // 오늘 기록
-  const logs = dayEvents(viewDay).filter(e => !['task', 'day_mode'].includes(e.type));
+  const logs = dayEvents(viewDay).filter(e => !['task', 'day_mode', 'sleep_note'].includes(e.type));
   document.getElementById('logUl').innerHTML = logs.length ? logs.map(e =>
-    `<li data-edit="${e.id}"><span class="t">${hhmm(e.occurred_at)}</span><span class="x">${describe(e)}</span></li>`).join('')
+    `<li data-edit="${e.id}"><span class="t">${timeCell(e)}</span><span class="x">${describe(e)}</span></li>`).join('')
     : '<li class="empty">아직 기록이 없어요.</li>';
+}
+
+/* 어젯밤 잠 카드: 일어난 날 아침에, 그 전날 밤 잠을 기록한다 (가민 수면과 같은 날짜 기준) */
+function renderSleepCard(){
+  const el = document.getElementById('sleepCard');
+  const e = one(viewDay, 'sleep_note');
+  const complete = e && e.value != null && SLEEP_Q.slice(0, 3).every(([k]) => e.meta?.[k] != null);
+  const isToday = viewDay === today();
+  if (!e && !isToday && !sleepOpen){
+    el.innerHTML = `<div class="summary"><p class="small">😴 이날 아침의 '어젯밤 잠' 기록이 없어요.</p><button class="chip" data-act="sleepOpen">적기</button></div>`;
+    return;
+  }
+  if (complete && !sleepOpen){
+    el.innerHTML = `<div class="summary"><p>😴 ${esc(sleepSummary(e))}</p><button class="chip" data-act="sleepOpen">고치기</button></div>`;
+    return;
+  }
+  el.innerHTML = `<h2>😴 어젯밤 잠 <span class="small">(일어난 날 기준)</span></h2>` +
+    SLEEP_Q.map(([k, label, opts]) => `<div class="field"><label>${label}</label>${seg('sl:' + k, opts, k === 'fresh' ? e?.value : e?.meta?.[k])}</div>`).join('') +
+    `<div class="field"><label>꿈·잠 메모 (선택)</label><input type="text" id="sleepMemo" placeholder="예: 거미가 무는 악몽" value="${esc(e?.text || '')}"></div>` +
+    (complete ? '<button class="btn ghost wide" data-act="sleepClose">접기</button>' : '');
+}
+
+/* 빠뜨린 마감 보완: 어제는 짧은 마감, 그 전(최근 7일)은 에너지·기분만 */
+function missingDays(){
+  const t = today(), first = EV.reduce((m, e) => (e.day < m ? e.day : m), t), out = [];
+  for (let i = 7; i >= 1; i--){
+    const d = addDays(t, -i);
+    if (d < first || S.dismissed[d] || one(d, 'close')) continue;
+    out.push(d);
+  }
+  return out;
+}
+function quickCard(day, full){
+  const energy = one(day, 'energy'), mood = one(day, 'mood'), mode = one(day, 'day_mode');
+  return `<section class="card"><h2>🌙 ${dayLabel(day)} 마감 ${full ? '(짧게)' : '(에너지·기분만)'}</h2>
+    <div class="field"><label>에너지</label>${seg(`qc|energy|${day}`, [[1,'1'],[2,'2'],[3,'3'],[4,'4'],[5,'5']], energy?.value)}</div>
+    <div class="field"><label>기분</label>${seg(`qc|mood|${day}`, [[1,'1'],[2,'2'],[3,'3'],[4,'4'],[5,'5']], mood?.value)}</div>
+    ${full ? `<div class="field"><label>어떤 날이었나</label>${seg(`qc|mode|${day}`, MODES.map(m => [m.k, m.label]), mode?.text)}</div>
+    <div class="field"><label>샤워</label>${showerChips(day)}</div>` : ''}
+    <div class="row">
+      <button class="btn" data-act="qcClose" data-day="${day}">마감</button>
+      ${full ? `<button class="btn ghost" data-act="qcFull" data-day="${day}">전체 마감 열기</button>` : ''}
+      <button class="btn ghost" data-act="qcSkip" data-day="${day}">건너뛰기</button>
+    </div>
+    <div class="small" style="margin-top:8px">적지 않은 항목은 '모름'으로 남아요.</div></section>`;
+}
+function renderCatchup(){
+  const miss = missingDays();
+  if (!miss.length) return '';
+  const yday = addDays(today(), -1);
+  let h = '';
+  const older = miss.filter(d => d !== yday);
+  if (older.length){
+    if (!catchDay || !older.includes(catchDay)) catchDay = older[older.length - 1];
+    h += `<div class="banner"><p>마감이 비어 있는 날이 ${older.length}일 더 있어요.</p></div>
+      <div class="row" style="margin:-4px 0 10px">${older.map(d =>
+        `<button class="chip ${d === catchDay ? 'on' : ''}" data-catch="${d}">${dayLabel(d)}</button>`).join('')}</div>` + quickCard(catchDay, false);
+  }
+  if (miss.includes(yday)) h = quickCard(yday, true) + h;
+  return h;
+}
+function showerChips(day){
+  const sh = dayEvents(day, 'shower');
+  const on = new Set(sh.filter(e => e.status === 'done' && !e.meta?.time_unknown).map(e => e.meta?.time_slot || slotOf(e)));
+  const unk = sh.filter(e => e.status === 'done' && e.meta?.time_unknown).length;
+  const none = sh.some(e => e.status === 'none');
+  return `<div class="row">${SLOTS.map(x => `<button class="chip ${on.has(x.k) ? 'on' : ''}" data-shower="${x.k}" data-day="${day}" title="${x.range}">${x.label}</button>`).join('')}
+    <button class="chip ${none ? 'on' : ''}" data-shower="none" data-day="${day}">안 함</button></div>${unk ? `<div class="small" style="margin-top:6px">시간대 모름 ${unk}번 (목록에서 눌러 고칠 수 있어요)</div>` : ''}`;
 }
 
 function seg(name, options, current){
@@ -450,7 +620,9 @@ function renderClose(){
       <div class="field"><label>증상 (해당되는 것만)</label><div class="row">${SYMPTOMS.map(s =>
         `<button class="chip ${list.includes(s) ? 'on' : ''}" data-sym="${esc(s)}">${esc(s)}</button>`).join('')}</div></div>
       <div class="field"><label>통증 (0 없음 ~ 5 심함)</label>${seg('pain', [[0,'0'],[1,'1'],[2,'2'],[3,'3'],[4,'4'],[5,'5']], sym?.value)}</div>
+      <div class="field"><label>기타 증상 메모 (선택)</label><input type="text" id="symNote" placeholder="예: 음식 냄새가 역하게 느껴짐" value="${esc(one(viewDay, 'symptom_note')?.text || '')}"></div>
       <div class="small">생리 시작일과 주기는 가민에서 가져와요.</div></section>`;
+    h += `<section class="card"><h2>샤워</h2>${showerChips(viewDay)}<div class="small" style="margin-top:6px">여러 번 했으면 여러 개 눌러요.</div></section>`;
     // 미디어
     const media = dayEvents(viewDay, 'media');
     h += `<section class="card"><h2>본·읽은 것 (있을 때만)</h2>
@@ -475,13 +647,14 @@ function renderSettings(){
   const rows = [];
   const seen = new Set();
   for (const b of BUTTONS){
+    if (b.type === 'more') continue;
     const key = b.type + (b.slot || '');
     if (seen.has(key)) continue; seen.add(key);
     const n = new Set(EV.filter(e => set14.has(e.day) && e.type === b.type && (!b.slot || e.meta?.slot === b.slot)
       && e.status !== 'unknown' && e.status !== 'skipped').map(e => e.day)).size;
     rows.push([b.icon + ' ' + b.label.replace(' 평소대로', ''), n]);
   }
-  for (const [type, label] of [['task','✓ 한 일'],['energy','🔋 에너지'],['day_mode','📅 하루 모드'],['close','🌙 저녁 마감']]){
+  for (const [type, label] of [['task','✓ 한 일'],['sleep_note','😴 어젯밤 잠'],['energy','🔋 에너지'],['day_mode','📅 하루 모드'],['close','🌙 저녁 마감']]){
     rows.push([label, new Set(EV.filter(e => set14.has(e.day) && e.type === type).map(e => e.day)).size]);
   }
   const month = t.slice(0, 7);
@@ -514,7 +687,7 @@ function renderSettings(){
     ${BUTTONS.map((b, i) => `<div class="settings-row">
       <input type="text" data-bi="${i}" data-bf="icon" value="${esc(b.icon)}">
       <input type="text" data-bi="${i}" data-bf="label" value="${esc(b.label)}">
-      ${b.set || b.type === 'meal' || b.type === 'snack' ? '<span></span>' : `<input type="number" data-bi="${i}" data-bf="value" value="${esc(b.value ?? '')}" placeholder="값">`}
+      ${b.set || b.pick || ['meal', 'snack', 'more', 'shower'].includes(b.type) ? '<span></span>' : `<input type="number" data-bi="${i}" data-bf="value" value="${esc(b.value ?? '')}" placeholder="값">`}
       <button class="iconbtn" data-bhide="${i}" title="숨기기">${b.hidden ? '🙈' : '👁'}</button></div>`).join('')}
     <div class="settings-row" style="margin-top:12px">
       <input type="text" id="nbIcon" placeholder="🙂"><input type="text" id="nbLabel" placeholder="새 버튼 이름">
@@ -522,7 +695,7 @@ function renderSettings(){
   </section>
 
   <section class="card"><h2>기본값</h2>
-    <div class="field"><label>영양제 평소 조합 (쉼표로 구분)</label>
+    <div class="field"><label>영양제 목록 (쉼표로 구분, 💊 버튼에 나와요)</label>
       <input type="text" id="setSupp" value="${esc(S.supplements.join(', '))}"></div>
     <div class="field"><label>커피 기본 용량 (ml)</label>
       <input type="number" id="setCoffee" value="${S.coffeeMl}"></div>
@@ -548,7 +721,9 @@ function openEditor(e, isNew){
   const numeric = !['meal', 'snack', 'task', 'reflection', 'media', 'day_mode', 'close'].includes(e.type);
   const tags = e.meta?.tags || [];
   d.innerHTML = `<h3>${isNew ? '새 기록' : '기록 고치기'} · ${describe(e).split(' · ')[0]}</h3>
-    <div class="field"><label>시각</label><input type="time" id="edTime" value="${hhmm(e.occurred_at)}"></div>
+    ${e.type !== 'close' ? `<div class="field"><label>시간대</label><div class="row" id="edSlots">${SLOTS.map(x =>
+      `<button class="chip ${e.meta?.time_slot === x.k ? 'on' : ''}" data-edslot="${x.k}" title="${x.range}">${x.label}</button>`).join('')}</div></div>` : ''}
+    <div class="field"><label>정확한 시각 (알면)</label><input type="time" id="edTime" value="${e.meta?.time_unknown || e.meta?.time_slot ? '' : hhmm(e.occurred_at)}"></div>
     ${numeric ? `<div class="field"><label>양 ${e.unit ? '(' + esc(e.unit) + ')' : ''}</label><input type="number" step="any" id="edValue" value="${esc(e.value ?? '')}"></div>` : ''}
     ${e.type !== 'close' ? `<div class="field"><label>${e.type === 'meal' ? '메뉴' : e.type === 'task' ? '한 일' : '메모'}</label><input type="text" id="edText" value="${esc(e.text)}"></div>` : ''}
     ${e.type === 'task' ? `<div class="field"><label>태그 (선택)</label><div class="row" id="edTags">${S.tags.map(g =>
@@ -559,7 +734,13 @@ function openEditor(e, isNew){
       <button class="btn ghost" id="edCancel">닫기</button>
       <button class="btn" id="edSave">저장</button>
     </div>`;
-  let status = e.status, tagSet = new Set(tags);
+  let status = e.status, tagSet = new Set(tags), slot = e.meta?.time_slot || null;
+  d.querySelectorAll('[data-edslot]').forEach(b => b.onclick = () => {
+    slot = slot === b.dataset.edslot ? null : b.dataset.edslot;
+    d.querySelectorAll('[data-edslot]').forEach(x => x.classList.toggle('on', x.dataset.edslot === slot));
+    if (slot) d.querySelector('#edTime').value = '';
+  });
+  d.querySelector('#edTime').addEventListener('input', () => { slot = null; d.querySelectorAll('[data-edslot]').forEach(x => x.classList.remove('on')); });
   d.querySelectorAll('[data-seg="edStatus"] button').forEach(b => b.onclick = () => {
     status = b.dataset.v; d.querySelectorAll('[data-seg="edStatus"] button').forEach(x => x.classList.toggle('on', x === b));
   });
@@ -568,9 +749,10 @@ function openEditor(e, isNew){
   });
   d.querySelector('#edCancel').onclick = () => d.close();
   d.querySelector('#edSave').onclick = async () => {
-    const tm = d.querySelector('#edTime').value || hhmm(e.occurred_at);
-    const occ = timeOnDay(e.day, tm);
-    e.occurred_at = isoLocal(occ); e.day = dayOf(occ);
+    const tm = d.querySelector('#edTime').value;
+    e.meta = Object.assign({}, e.meta);
+    if (tm){ const occ = timeOnDay(e.day, tm); e.occurred_at = isoLocal(occ); e.day = dayOf(occ); delete e.meta.time_slot; delete e.meta.time_unknown; }
+    else if (slot){ const occ = timeOnDay(e.day, SLOTS.find(x => x.k === slot).mid); e.occurred_at = isoLocal(occ); e.day = dayOf(occ); e.meta.time_slot = slot; delete e.meta.time_unknown; }
     const v = d.querySelector('#edValue'); if (v) e.value = v.value === '' ? null : Number(v.value);
     const tx = d.querySelector('#edText'); if (tx) e.text = tx.value.trim();
     e.status = status;
@@ -588,21 +770,119 @@ function openEditor(e, isNew){
 
 /* ============ 원탭 기록 ============ */
 function eventFromButton(b){
+  const past = viewDay !== today();
+  const meta = past && isTimed(b.type) ? {time_unknown: true} : {};   // 지난 날: 시간대를 고를 때까지 '모름'
   if (b.type === 'meal') return mk('meal', {meta: {slot: b.slot}});
-  if (b.type === 'coffee') return mk('coffee', {value: b.value ?? 1, unit: b.unit || '잔', meta: {ml: S.coffeeMl}});
-  return mk(b.type, {value: b.value ?? null, unit: b.unit || null});
+  if (b.type === 'coffee') return mk('coffee', {value: b.value ?? 1, unit: b.unit || '잔', meta: Object.assign(meta, {ml: S.coffeeMl})});
+  if (b.type === 'exercise'){
+    const last = [...EV].filter(x => x.type === 'exercise' && x.value != null).sort((a, c) => c.occurred_at.localeCompare(a.occurred_at))[0];
+    return mk('exercise', {value: last?.value ?? b.value ?? 10, unit: '분', meta});
+  }
+  return mk(b.type, {value: b.value ?? null, unit: b.unit || null, meta});
 }
+let lastQuick = {id: null, at: 0, ev: null};
 async function quickLog(b){
-  if (b.set){
-    const created = S.supplements.map(name => mk('supplement', {text: name, value: 1, meta: {set: 'usual'}}));
-    for (const e of created) await save(e);
-    render();
-    toast(`💊 ${S.supplements.join(', ')} 기록`, async () => { for (const e of created) await remove(e.id); });
-    return;
+  if (b.pick || b.set){ openSuppDialog(viewDay); return; }
+  if (b.type === 'more'){ openMoreDialog(viewDay); return; }
+  // 같은 버튼을 3초 안에 또 누르면 새로 기록하지 않는다 (중복 방지)
+  if (lastQuick.id === b.id && Date.now() - lastQuick.at < 3000 && lastQuick.ev && EV.includes(lastQuick.ev)){
+    toast(`${b.icon} 방금 기록했어요`, null, lastQuick.ev); return;
   }
   const e = eventFromButton(b);
   await save(e); render();
-  toast(`${b.icon} ${b.label} 기록`, async () => remove(e.id));
+  lastQuick = {id: b.id, at: Date.now(), ev: e};
+  const label = b.type === 'exercise' ? `운동 ${e.value}분` : b.label;
+  toast(`${b.icon} ${label} 기록`, async () => remove(e.id), e);
+}
+
+/* ============ 영양제: 하나씩 체크하고 개수 ============ */
+function openSuppDialog(day){
+  const d = document.getElementById('editor');
+  const logged = dayEvents(day, 'supplement').filter(e => e.status === 'done');
+  const counts = {};
+  for (const e of logged) counts[e.text] = (counts[e.text] || 0) + (Number(e.value) || 1);
+  const names = [...new Set([...S.supplements, ...Object.keys(counts)])];
+  const draw = () => {
+    d.innerHTML = `<h3>💊 영양제 · ${dayLabel(day)}</h3>
+      ${names.map((n, i) => `<div class="supp-row"><span>${esc(n)}</span><div class="step">
+        <button data-sm="${i}">−</button><b>${counts[n] || 0}</b><button data-sp="${i}">+</button></div></div>`).join('')}
+      <div class="addrow" style="margin-top:12px"><input type="text" id="suppNew" placeholder="다른 영양제 (이번만)"><button class="btn ghost" id="suppAdd">추가</button></div>
+      <div class="small" style="margin-top:8px">목록은 설정 → 영양제 목록에서 바꿀 수 있어요.</div>
+      <div class="dlg-actions"><button class="btn ghost" id="suppCancel">닫기</button><button class="btn" id="suppSave">저장</button></div>`;
+    d.querySelectorAll('[data-sp]').forEach(b => b.onclick = () => { const n = names[+b.dataset.sp]; counts[n] = (counts[n] || 0) + 1; draw(); });
+    d.querySelectorAll('[data-sm]').forEach(b => b.onclick = () => { const n = names[+b.dataset.sm]; counts[n] = Math.max(0, (counts[n] || 0) - 1); draw(); });
+    d.querySelector('#suppAdd').onclick = () => { const v = d.querySelector('#suppNew').value.trim(); if (v && !names.includes(v)){ names.push(v); counts[v] = 1; } draw(); };
+    d.querySelector('#suppCancel').onclick = () => d.close();
+    d.querySelector('#suppSave').onclick = async () => {
+      const taken = [];
+      for (const n of names){
+        const mine = logged.filter(e => e.text === n);
+        const c = counts[n] || 0;
+        if (!c){ for (const e of mine) await remove(e.id); continue; }
+        taken.push(c > 1 ? `${n} ×${c}` : n);
+        const [first, ...rest] = mine;
+        for (const e of rest) await remove(e.id);
+        const e = first || mk('supplement', {text: n, occurredDate: defaultOccurred(day)});
+        e.value = c; e.unit = '개'; e.status = 'done';
+        await save(e);
+      }
+      d.close(); render(); toast(taken.length ? `💊 ${taken.join(', ')}` : '영양제 기록을 비웠어요');
+    };
+  };
+  draw(); d.showModal();
+}
+
+/* ============ 더보기: 술, 게임, 기타 증상 ============ */
+function openMoreDialog(day){
+  const d = document.getElementById('editor');
+  const isToday = day === today();
+  let kind = null, n = 1, slot = null;
+  const games = [...new Set([...EV].filter(e => e.type === 'game' && e.text).sort((a, b) => b.occurred_at.localeCompare(a.occurred_at)).map(e => e.text))].slice(0, 5);
+  const slotRow = (label) => `<div class="field"><label>${label}</label><div class="row">${isToday ? `<button class="chip ${slot === 'now' ? 'on' : ''}" data-mslot="now">지금</button>` : ''}${SLOTS.map(x =>
+    `<button class="chip ${slot === x.k ? 'on' : ''}" data-mslot="${x.k}" title="${x.range}">${x.label}</button>`).join('')}</div></div>`;
+  const draw = () => {
+    let body = '';
+    if (kind === 'alcohol') body = `<div class="field"><label>몇 잔</label><div class="step"><button data-mn="-1">−</button><b>${n}</b><button data-mn="1">+</button></div></div>
+      <div class="field"><label>종류 (선택)</label><input type="text" id="mText" placeholder="예: 와인, 맥주"></div>${slotRow('언제 마셨나')}`;
+    if (kind === 'game') body = `<div class="field"><label>게임 (선택)</label><input type="text" id="mText" list="gameList" placeholder="예: 하츠 오브 아이언 4">
+      <datalist id="gameList">${games.map(g => `<option value="${esc(g)}">`).join('')}</datalist>
+      ${games.length ? `<div class="row" style="margin-top:6px">${games.map(g => `<button class="chip" data-mgame="${esc(g)}">${esc(g)}</button>`).join('')}</div>` : ''}</div>
+      ${slotRow('언제 끝났나')}<div class="field"><label>끝난 시각 (알면)</label><input type="time" id="mTime"></div>`;
+    if (kind === 'symptom') body = `<div class="field"><label>기타 증상</label><input type="text" id="mText" placeholder="예: 음식 냄새가 역하게 느껴짐"></div>`;
+    d.innerHTML = `<h3>➕ 더보기 · ${dayLabel(day)}</h3>
+      <div class="morebtns">${[['alcohol','🍷 술'],['game','🎮 게임'],['symptom','🩹 기타 증상']].map(([k, l]) =>
+        `<button class="btn ${kind === k ? '' : 'ghost'}" data-mkind="${k}">${l}</button>`).join('')}</div>
+      ${body}
+      <div class="dlg-actions"><button class="btn ghost" id="mCancel">닫기</button>${kind ? '<button class="btn" id="mSave">저장</button>' : ''}</div>`;
+    d.querySelectorAll('[data-mkind]').forEach(b => b.onclick = () => { kind = b.dataset.mkind; slot = isToday && kind === 'alcohol' ? 'now' : null; n = 1; draw(); });
+    d.querySelectorAll('[data-mn]').forEach(b => b.onclick = () => { n = Math.max(1, n + Number(b.dataset.mn)); keepText(draw); });
+    d.querySelectorAll('[data-mslot]').forEach(b => b.onclick = () => { slot = slot === b.dataset.mslot ? null : b.dataset.mslot; keepText(draw); });
+    d.querySelectorAll('[data-mgame]').forEach(b => b.onclick = () => { d.querySelector('#mText').value = b.dataset.mgame; });
+    d.querySelector('#mCancel').onclick = () => d.close();
+    const sv = d.querySelector('#mSave');
+    if (sv) sv.onclick = async () => {
+      const text = (d.querySelector('#mText')?.value || '').trim();
+      if (kind === 'symptom'){
+        if (!text) return;
+        const cur = one(day, 'symptom_note');
+        await upsert(day, 'symptom_note', {text: cur?.text ? `${cur.text}, ${text}` : text});
+        d.close(); render(); toast('🩹 기록했어요'); return;
+      }
+      const e = mk(kind, {text, occurredDate: defaultOccurred(day), meta: {}});
+      if (kind === 'alcohol'){ e.value = n; e.unit = '잔'; }
+      const tm = d.querySelector('#mTime')?.value;
+      if (tm){ const occ = timeOnDay(day, tm); e.occurred_at = isoLocal(occ); e.day = dayOf(occ); }
+      else if (slot === 'now'){ e.occurred_at = isoLocal(new Date()); }
+      else if (slot){ const occ = timeOnDay(day, SLOTS.find(x => x.k === slot).mid); e.occurred_at = isoLocal(occ); e.day = dayOf(occ); e.meta.time_slot = slot; }
+      else e.meta.time_unknown = true;
+      if (kind === 'game') e.meta.end = true;     // 게임은 '끝난 시각'을 기록
+      await save(e); d.close(); render();
+      toast(kind === 'alcohol' ? `🍷 술 ${n}잔 기록` : '🎮 게임 기록', async () => remove(e.id));
+    };
+  };
+  const keepText = fn => { const t = d.querySelector('#mText')?.value; const tm = d.querySelector('#mTime')?.value; fn();
+    if (t != null && d.querySelector('#mText')) d.querySelector('#mText').value = t; if (tm && d.querySelector('#mTime')) d.querySelector('#mTime').value = tm; };
+  draw(); d.showModal();
 }
 
 /* ============ 백업 ============ */
@@ -643,6 +923,7 @@ async function doImport(file){
     if (wasEmpty && data.settings){
       S = Object.assign(structuredClone(DEFAULT_SETTINGS), data.settings); await saveSettings();
       if (data.buttons){ BUTTONS = data.buttons; await saveButtons(); }
+      await migrate();
     }
     render(); toast(`불러오기 완료: 새 기록 ${added}개, 갱신 ${updated}개`);
   } catch (err){ toast('백업 파일을 읽지 못했어요'); }
@@ -663,6 +944,35 @@ document.addEventListener('click', async ev => {
     return;
   }
   if (d.quicktask){ await addTask(d.quicktask); return; }
+  if (d.filltask !== undefined){
+    const i = document.getElementById('taskInput'); i.value = d.filltask; i.focus();
+    i.setSelectionRange(i.value.length, i.value.length); return;
+  }
+  if (d.tslot && toastEv){ await setEventSlot(toastEv, d.tslot); renderToastExtra(); render(); armToast(2500); return; }
+  if (d.tex !== undefined && toastEv){
+    const x = recentExercises(toastEv.id)[+d.tex];
+    if (x){ toastEv.text = x.text; if (x.value != null) toastEv.value = x.value; await save(toastEv);
+      document.getElementById('toastMsg').textContent = `🏃 운동 ${toastEv.value}분 · ${x.text}`; }
+    renderToastExtra(); render(); armToast(6000); return;
+  }
+  if (d.catch){ catchDay = d.catch; render(); return; }
+  if (d.shower){
+    const day = d.day, sh = dayEvents(day, 'shower');
+    if (d.shower === 'none'){
+      const had = sh.some(e => e.status === 'none');
+      for (const e of sh) await remove(e.id);
+      if (!had) await save(mk('shower', {status: 'none', occurredDate: defaultOccurred(day)}));
+    } else {
+      const hit = sh.filter(e => e.status === 'done' && (e.meta?.time_slot || slotOf(e)) === d.shower);
+      if (hit.length){ for (const e of hit) await remove(e.id); }
+      else {
+        for (const e of sh.filter(e => e.status === 'none')) await remove(e.id);
+        const sl = SLOTS.find(x => x.k === d.shower);
+        await save(mk('shower', {occurredDate: timeOnDay(day, sl.mid), meta: {time_slot: sl.k}}));
+      }
+    }
+    render(); return;
+  }
   if (d.sym){
     const sym = one(viewDay, 'symptom');
     const list = new Set(sym?.meta?.list || []);
@@ -672,6 +982,19 @@ document.addEventListener('click', async ev => {
   if (d.v !== undefined){
     const name = el.parentElement.dataset.seg;
     if (!name || name === 'edStatus') return;
+    if (name.startsWith('qc|')){
+      const [, f, day] = name.split('|');
+      if (f === 'mode') await upsert(day, 'day_mode', {text: d.v});
+      else await upsert(day, f, {value: Number(d.v), unit: '/5'});
+      render(); return;
+    }
+    if (name.startsWith('sl:')){
+      const k = name.slice(3), cur = one(viewDay, 'sleep_note');
+      const v = k === 'dream' ? d.v : Number(d.v);
+      if (k === 'fresh') await upsert(viewDay, 'sleep_note', {value: v, unit: '/5'});
+      else await upsert(viewDay, 'sleep_note', {meta: Object.assign({}, cur?.meta, {[k]: v})});
+      render(); return;
+    }
     if (name === 'energy' || name === 'mood') await upsert(viewDay, name, {value: Number(d.v), unit: '/5'});
     else if (name === 'pain') await upsert(viewDay, 'symptom', {value: Number(d.v), unit: '/5'});
     else if (name.startsWith('meal:')){
@@ -682,8 +1005,12 @@ document.addEventListener('click', async ev => {
   }
   if (d.bhide !== undefined){ const b = BUTTONS[+d.bhide]; b.hidden = !b.hidden; await saveButtons(); render(); return; }
   switch (d.act){
-    case 'finishYesterday': viewDay = addDays(today(), -1); tab = 'close'; render(); break;
-    case 'dismissYesterday': S.dismissed[addDays(today(), -1)] = true; await saveSettings(); render(); break;
+    case 'qcFull': viewDay = d.day; tab = 'close'; closeShowAll = true; render(); window.scrollTo(0, 0); break;
+    case 'qcClose': await upsert(d.day, 'close', {occurred_at: isoLocal(timeOnDay(d.day, '23:00')), meta: {quick: true}});
+      catchDay = null; toast(`${dayLabel(d.day)} 마감했어요`); render(); break;
+    case 'qcSkip': S.dismissed[d.day] = true; await saveSettings(); catchDay = null; render(); break;
+    case 'sleepOpen': sleepOpen = true; render(); break;
+    case 'sleepClose': sleepOpen = false; render(); break;
     case 'backup': await doBackup(); break;
     case 'share': await doShare(); break;
     case 'import': document.getElementById('importFile').click(); break;
@@ -724,7 +1051,9 @@ document.addEventListener('pointerdown', ev => {
     const b = BUTTONS.find(x => x.id === el.dataset.btn);
     if (!b) return;
     if (navigator.vibrate) navigator.vibrate(20);
-    openEditor(b.set ? mk('supplement', {text: S.supplements.join(', '), value: 1, meta: {set: 'usual'}}) : eventFromButton(b), true);
+    if (b.set || b.pick){ openSuppDialog(viewDay); return; }
+    if (b.type === 'more'){ openMoreDialog(viewDay); return; }
+    openEditor(eventFromButton(b), true);
   }, 500);
 });
 document.addEventListener('pointerup', ev => {
@@ -761,6 +1090,12 @@ document.addEventListener('change', async ev => {
     await upsert(viewDay, 'meal', {text: t.value.trim()}, x => x.meta?.slot === slot); return;
   }
   if (t.id === 'reflection'){ await upsert(viewDay, 'reflection', {text: t.value.trim()}); toast('회고를 저장했어요'); return; }
+  if (t.id === 'sleepMemo'){ await upsert(viewDay, 'sleep_note', {text: t.value.trim()}); toast('잠 메모를 저장했어요'); return; }
+  if (t.id === 'symNote'){
+    const cur = one(viewDay, 'symptom_note'), v = t.value.trim();
+    if (!v && cur) await remove(cur.id); else if (v) await upsert(viewDay, 'symptom_note', {text: v});
+    return;
+  }
   if (t.id === 'importFile' && t.files[0]){ await doImport(t.files[0]); t.value = ''; return; }
   if (t.dataset.bi !== undefined){
     const b = BUTTONS[+t.dataset.bi], f = t.dataset.bf;
@@ -777,8 +1112,10 @@ document.addEventListener('change', async ev => {
   await saveSettings(); toast('설정을 저장했어요');
 });
 
-document.getElementById('prevDay').onclick = () => { viewDay = addDays(viewDay, -1); closeShowAll = false; render(); };
-document.getElementById('nextDay').onclick = () => { if (viewDay < today()){ viewDay = addDays(viewDay, 1); closeShowAll = false; render(); } };
+document.getElementById('prevDay').onclick = () => { viewDay = addDays(viewDay, -1); closeShowAll = false; sleepOpen = false; render(); };
+document.getElementById('nextDay').onclick = () => { if (viewDay < today()){ viewDay = addDays(viewDay, 1); closeShowAll = false; sleepOpen = false; render(); } };
+document.getElementById('toastClose').onclick = hideToast;
+document.getElementById('toast').addEventListener('pointerdown', () => armToast(8000));
 
 // 앱으로 돌아왔을 때 날짜가 바뀌었으면 오늘로
 let lastToday = null;
@@ -790,6 +1127,19 @@ document.addEventListener('visibilitychange', () => {
   }
 });
 
+/* ============ 예전 버전 설정 옮기기 ============ */
+async function migrate(){
+  if ((S.schema || 1) >= 2) return;
+  for (const b of BUTTONS){
+    if (b.set){ delete b.set; b.pick = true; if (b.label === '영양제 평소대로') b.label = '영양제'; }
+  }
+  const at = BUTTONS.findIndex(b => b.type === 'more');
+  if (!BUTTONS.some(b => b.type === 'shower')) BUTTONS.splice(at >= 0 ? at : BUTTONS.length, 0, {id: 'shower', icon: '🚿', label: '샤워', type: 'shower'});
+  if (!BUTTONS.some(b => b.type === 'more')) BUTTONS.push({id: 'more', icon: '➕', label: '더보기', type: 'more'});
+  S.schema = 2;
+  await saveButtons(); await saveSettings();
+}
+
 /* ============ 시작 ============ */
 (async function init(){
   try {
@@ -797,6 +1147,7 @@ document.addEventListener('visibilitychange', () => {
     const s = await DB.getKV('settings'); if (s) S = Object.assign(structuredClone(DEFAULT_SETTINGS), s);
     const b = await DB.getKV('buttons'); if (b) BUTTONS = b;
     EV = await DB.allEvents();
+    await migrate();
   } catch (err){
     document.getElementById('banners').innerHTML =
       '<div class="banner warn"><p>저장소를 열지 못했어요. 시크릿 모드가 아닌지 확인해 주세요.</p></div>';

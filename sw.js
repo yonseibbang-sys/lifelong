@@ -1,6 +1,6 @@
 // 오프라인에서도 앱이 열리도록 파일을 저장해 두는 서비스 워커
 // 앱을 고친 뒤에는 아래 버전 숫자를 올려 주세요.
-const CACHE = 'lifelog-v0.1.0';
+const CACHE = 'lifelog-v0.2.0';
 const ASSETS = ['./', './index.html', './manifest.json', './icon-192.png', './icon-512.png'];
 
 self.addEventListener('install', e => {
