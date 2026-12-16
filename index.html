@@ -170,6 +170,7 @@ dialog h3{margin:0 0 14px;font-size:17px}
   <button data-tab="settings"><span>⚙️</span>설정</button>
 </nav>
 
+<input type="file" id="importFile" aria-hidden="true" tabindex="-1" style="position:fixed;left:-9999px;width:1px;height:1px;opacity:0">
 <div class="toast hidden" id="toast"><div class="trow"><p id="toastMsg"></p><button class="tbtn" id="toastUndo">취소</button><button class="tbtn tx" id="toastClose" aria-label="닫기">✕</button></div><div id="toastExtra"></div></div>
 
 <dialog id="editor"></dialog>
@@ -177,7 +178,7 @@ dialog h3{margin:0 0 14px;font-size:17px}
 <script>
 'use strict';
 /* ============ 기본 설정 ============ */
-const APP_VERSION = '0.2.2';
+const APP_VERSION = '0.2.3';
 const DEFAULT_SETTINGS = {
   boundaryHour: 4,
   supplements: ['마그네슘', '비타민 C', '오메가3'],
@@ -675,7 +676,6 @@ function renderSettings(){
       <button class="btn" data-act="backup">백업 파일 저장</button>
       ${navigator.canShare ? '<button class="btn ghost" data-act="share">공유로 보내기</button>' : ''}
       <label class="btn ghost" for="importFile" id="importLabel" style="display:inline-flex;align-items:center">백업 불러오기</label>
-      <input type="file" id="importFile" style="position:absolute;width:1px;height:1px;opacity:0;pointer-events:none">
     </div>
     <details style="margin-top:10px"><summary class="small">파일 선택이 안 될 때: 백업 내용 붙여넣기</summary>
       <div class="small" style="margin:6px 0">백업 파일(.json)을 메모장 등으로 열어 전체를 복사한 뒤 아래에 붙여넣으세요.</div>
@@ -1140,6 +1140,7 @@ document.getElementById('prevDay').onclick = () => { viewDay = addDays(viewDay, 
 document.getElementById('nextDay').onclick = () => { if (viewDay < today()){ viewDay = addDays(viewDay, 1); closeShowAll = false; sleepOpen = false; render(); } };
 document.getElementById('toastClose').onclick = hideToast;
 // 파일 고르는 사이에 폰이 앱을 다시 시작해 버렸는지 알아내기
+document.getElementById('importFile').addEventListener('cancel', () => { try { sessionStorage.removeItem('importPending'); } catch (_) {} });
 document.addEventListener('click', ev => {
   if (ev.target.closest('#importLabel')) try { sessionStorage.setItem('importPending', String(Date.now())); } catch (_) {}
 });
@@ -1148,7 +1149,13 @@ document.getElementById('toast').addEventListener('pointerdown', () => armToast(
 // 앱으로 돌아왔을 때 날짜가 바뀌었으면 오늘로
 let lastToday = null;
 document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'visible'){
+  let picking = false;
+  try {
+    const p = Number(sessionStorage.getItem('importPending') || 0);
+    picking = p && Date.now() - p < 5 * 60 * 1000;          // 파일 고르는 중에는 화면을 다시 그리지 않는다
+    if (p && !picking) sessionStorage.removeItem('importPending');
+  } catch (_) {}
+  if (document.visibilityState === 'visible' && !picking){
     const t = today();
     if (lastToday && t !== lastToday && viewDay === lastToday) viewDay = t;
     lastToday = t; render();
